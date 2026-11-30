@@ -238,7 +238,6 @@ topology:
 ### Step 2: Deploy the Topology
 
 ```bash
-sudo modprobe sch_htb cls_u32
 sudo containerlab deploy -t qos-lab.clab.yml --reconfigure
 ```
 
