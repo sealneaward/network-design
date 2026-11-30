@@ -4,7 +4,7 @@
 
 **Quality of Service (QoS)** is a set of technologies, mechanisms, and architectural policies used to manage network resources by controlling **bandwidth**, **latency**, **jitter**, and **packet loss** for different types of traffic.
 
-By default, IP networks operate on a **Best-Effort** model: every packet is placed into a single First-In, First-Out (FIFO) queue and forwarded without regard to what application generated it. When a link becomes congested (e.g., a 10 Gbps LAN funneling into a 100 Mbps WAN circuit), a single large file backup or software update can fill the egress buffer, causing interactive voice calls, video conferences, or critical control-plane traffic to suffer severe delay or drops.
+By default, IP networks operate on a **Best-Effort** model: every packet is placed into a single First-In, First-Out (FIFO) queue and forwarded without regard to what application generated it. When a link becomes congested (e.g., a $10\text{ Gbps}$ LAN funneling into a $100\text{ Mbps}$ WAN circuit), a single large file backup or software update can fill the egress buffer, causing interactive voice calls, video conferences, or critical control-plane traffic to suffer severe delay or drops.
 
 ### The Four Core Metrics QoS Manages
 
@@ -37,11 +37,11 @@ Modern enterprise and service provider networks rely on **Differentiated Service
 
 ## 2. Lab Architecture: WAN Edge QoS Bottleneck & Hierarchical Shaping
 
-In this tutorial, we will deploy a 5-node topology in **Containerlab** simulating a branch network (`Site A`) sending three distinct types of traffic across a **10 Mbps WAN bottleneck** toward a data center (`Site B`):
+In this tutorial, we will deploy a 4-node topology in **Containerlab** simulating a branch network (`Site A`) sending three distinct types of traffic across a **$10\text{ Mbps}$ WAN bottleneck** toward a data center (`Site B`):
 
-1. **High-Priority Real-Time Traffic (VoIP / Telemetry — `UDP :5060`):** Marked with **EF (`DSCP 46`)**, guaranteed **$3\text{ Mbps}$** with strict priority (`prio 1`).
-2. **Mission-Critical Business App (`TCP :8080`):** Marked with **AF41 (`DSCP 34`)**, guaranteed **$4\text{ Mbps}$** (`prio 2`), able to borrow up to **$10\text{ Mbps}$** when idle.
-3. **Bulk Best-Effort Transfer (`TCP :5201`):** Marked with **Default (`DSCP 0`)**, guaranteed **$1\text{ Mbps}$** (`prio 3`), able to borrow up to **$10\text{ Mbps}$** when idle—but immediately throttled down to its guaranteed share when higher-priority flows compete for bandwidth.
+1. **High-Priority Real-Time Traffic (VoIP / Telemetry — `UDP :5060`):** Marked with **EF (`DSCP 46`)**, guaranteed $3\text{ Mbps}$ with strict priority (`prio 1`).
+2. **Mission-Critical Business App (`TCP :8080`):** Marked with **AF41 (`DSCP 34`)**, guaranteed $4\text{ Mbps}$ (`prio 2`), able to borrow up to $10\text{ Mbps}$ when idle.
+3. **Bulk Best-Effort Transfer (`TCP :5201`):** Marked with **Default (`DSCP 0`)**, guaranteed $1\text{ Mbps}$ (`prio 3`), able to borrow up to $10\text{ Mbps}$ when idle—but immediately throttled down to its guaranteed share when higher-priority flows compete for bandwidth.
 
 ### Architectural Topology Diagram
 
@@ -55,17 +55,17 @@ graph LR
         RouterA["<b>wan-edge</b><br/>Alpine + iptables + tc (HTB)<br/>eth1: 10.1.0.1/24 (LAN Ingress)<br/>eth2: 198.51.100.2/24 (WAN Egress)<br/><i>1. Marks DSCP via iptables<br/>2. Shapes eth2 egress to 10 Mbps</i>"]
     end
 
-    subgraph WAN_ISP ["Simulated WAN Link (10 Mbps Bottleneck)"]
-        ISP["<b>wan-core</b><br/>Alpine Linux Router<br/>eth1: 198.51.100.1/24<br/>eth2: 203.0.113.1/24"]
+    subgraph WAN_ISP ["Simulated WAN Core Router"]
+        ISP["<b>wan-core</b><br/>Alpine Linux Router<br/>eth1: 198.51.100.1/24<br/>eth2: 10.2.0.1/24"]
     end
 
     subgraph DC_B ["Data Center Server LAN (10.2.0.0/24)"]
-        Server["<b>server-b</b><br/>Alpine + iperf3 + Python HTTP<br/>eth1: 10.2.0.10/24<br/>GW: 10.2.0.1<br/><i>UDP :5060 | HTTP :8080 | Bulk :5201</i>"]
+        Server["<b>server-b</b><br/>Alpine + iperf3<br/>eth1: 10.2.0.10/24<br/>GW: 10.2.0.1<br/><i>UDP :5060 | TCP :8080 | TCP :5201</i>"]
     end
 
     Client <==>|"eth1 <---> eth1<br/>Uncongested LAN"| RouterA
     RouterA ==>|"eth2 ---> eth1<br/><b>HTB Shaped Egress: 10 Mbps</b><br/>Class 1:10 EF (3M) | Class 1:20 AF41 (4M) | Class 1:30 BE (1M)"| ISP
-    ISP <==>|"eth2 <---> eth1"| Server
+    ISP <==>|"eth2 <---> eth1<br/>Data Center Link"| Server
 
     style LAN_A fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
     style Edge_Router fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#f8fafc
@@ -89,18 +89,18 @@ sequenceDiagram
     participant CA as client-a<br/>(10.1.0.10)
     participant IN as wan-edge Ingress<br/>(eth1 / iptables mangle)
     participant OUT as wan-edge Egress<br/>(eth2 / tc HTB Qdisc)
-    participant WAN as wan-core<br/>(198.51.100.1 ↔ 203.0.113.1)
+    participant WAN as wan-core<br/>(198.51.100.1 ↔ 10.2.0.1)
     participant SB as server-b<br/>(10.2.0.10)
 
-    Note over CA: Simultaneous Flows Generated:<br/>1. Bulk TCP :5201 (Attempting 50+ Mbps)<br/>2. Critical App TCP :8080<br/>3. Real-Time VoIP UDP :5060 (2 Mbps)
+    Note over CA: Simultaneous Flows Generated:<br/>1. Bulk TCP :5201 (Attempting 50+ Mbps)<br/>2. Critical App TCP :8080<br/>3. Real-Time VoIP UDP :5060 (2.5 Mbps)
 
     CA->>IN: 1. Packets arrive on eth1 (DSCP = 0x00)
 
     Note over IN: 2. Classification & DSCP Marking (PREROUTING)<br/>- UDP dport 5060 → Set DSCP EF (46 / 0xb8)<br/>- TCP dport 8080 → Set DSCP AF41 (34 / 0x88)<br/>- TCP dport 5201 → Keep DSCP CS0 (0 / 0x00)
 
-    IN->>OUT: 3. Kernel routes Dst 10.2.0.0/24 → dev eth2
+    IN->>OUT: 3. Kernel routes Dst 10.2.0.0/24 via 198.51.100.1 → dev eth2
 
-    Note over OUT: 4. HTB Egress Queuing & Scheduling (10 Mbps Ceiling)<br/>- u32 filters inspect IPv4 TOS/DSCP byte<br/>- Class 1:10 (EF, prio 1): Served FIRST (2 Mbps sent)<br/>- Class 1:20 (AF41, prio 2): Served SECOND (4+ Mbps sent)<br/>- Class 1:30 (BE, prio 3): Throttled to remaining ~3–4 Mbps<br/>(Excess Bulk packets buffered or dropped in Class 1:30 queue)
+    Note over OUT: 4. HTB Egress Queuing & Scheduling (10 Mbps Ceiling)<br/>- u32 filters inspect IPv4 TOS/DSCP byte<br/>- Class 1:10 (EF, prio 1): Served FIRST (2.5 Mbps sent)<br/>- Class 1:20 (AF41, prio 2): Served SECOND (4+ Mbps sent)<br/>- Class 1:30 (BE, prio 3): Throttled to remaining ~2–3 Mbps<br/>(Excess Bulk packets buffered or dropped in Class 1:30 queue)
 
     OUT->>WAN: 5. Paced frames leave eth2 at <= 10 Mbps<br/>with preserved DSCP header markings
 
@@ -125,28 +125,29 @@ sequenceDiagram
    * **How HTB Arbitrates Congestion:**
      * **Root Qdisc (`1:`):** Caps total physical egress on `eth2` to **`10mbit`**, preventing packets from piling up inside an unmanaged ISP modem buffer.
      * **Guaranteed Rate (`rate`) vs. Borrowed Ceiling (`ceil`):**
-       * If **only** the Bulk transfer (`TCP/5201`) is active, Class `1:30` has `rate 1mbit ceil 10mbit`, so HTB lets it borrow all available tokens and reach **$\approx 9.5\text{ Mbps}$** of throughput.
+       * If **only** the Bulk transfer (`TCP/5201`) is active, Class `1:30` has `rate 1mbit ceil 10mbit`, so HTB lets it borrow all available tokens and reach $\approx 9.5 - 9.9\text{ Mbps}$ of throughput.
        * The moment Real-Time Voice (`Class 1:10`, `rate 3mbit`, `prio 1`) and the Business App (`Class 1:20`, `rate 4mbit`, `prio 2`) start transmitting, HTB's token bucket scheduler immediately stops lending spare tokens to `Class 1:30` (`prio 3`).
-       * `Class 1:30` is clamped down toward its guaranteed floor (`1mbit` + any leftover capacity), queuing or dropping excess bulk TCP segments so TCP congestion control backs off—while `Class 1:10` experiences **0% packet loss** and sub-millisecond queuing delay.
+       * `Class 1:30` is clamped down toward its guaranteed floor (`1mbit` + any leftover capacity), queuing or dropping excess bulk TCP segments so TCP congestion control backs off—while `Class 1:10` experiences **$0\%$ packet loss** and sub-millisecond queuing delay.
 
 4. **`wan-core` to `server-b` (End-to-End DiffServ Preservation):**
    * **Packet Headers:** `Src: 10.1.0.10` | `Dst: 10.2.0.10` | `TOS: 0xb8` / `0x88` / `0x00`
-   * **How it's evaluated:** Because DSCP markings live inside the standard IPv4 header, `wan-core` and `server-b` can inspect the `tos` field directly via `tcpdump` without needing deep packet inspection.
+   * **How it's evaluated:** Because DSCP markings live inside the standard IPv4 header, `wan-core` and `server-b` can inspect the `tos` field directly via `tcpdump` without needing deep packet inspection. `wan-core` holds `10.2.0.1/24` on `eth2` (acting as `server-b`'s gateway) and routes return traffic (`10.1.0.0/24`) back via `198.51.100.2` (`wan-edge`).
 
 ---
 
 ## 4. Containerlab Topology & QoS Configuration
 
-We can configure the entire network, DSCP marking rules (`iptables`), Hierarchical Token Bucket (`tc`) queues, and test servers inside a single Containerlab YAML file (`qos-lab.clab.yml`).
+We can configure the entire network, static routes, DSCP marking rules (`iptables`), Hierarchical Token Bucket (`tc`) queues, and `iperf3` test servers inside a single Containerlab YAML file (`qos-lab.clab.yml`).
 
 ### Important: Containerlab Deployment & Kernel `tc` Notes
 
-1. **Privileged Network Capabilities:** Containerlab automatically grants `NET_ADMIN` to Linux nodes, allowing `tc` and `iptables` commands to run cleanly inside `exec` blocks.
+1. **Quote `tc` Commands Containing `: ` in YAML:** In YAML syntax, a colon followed by a space (`: `) denotes a key-value mapping. Commands such as `tc qdisc add dev eth2 root handle 1: htb default 30` or `parent 1: ` must be wrapped in quotes (`"..."`) so the YAML parser treats the entire command as a single string.
 2. **Understanding IPv4 ToS Byte Bit-Shifting (`DSCP << 2`):** In an IPv4 header, the 8-bit ToS field consists of **6 bits of DSCP** followed by **2 bits of ECN** (Explicit Congestion Notification). When matching DSCP values with `tc filter ... u32 match ip tos <hex> 0xfc`, multiply the decimal DSCP value by 4 (`<< 2`) and mask with `0xfc` (`11111100` in binary) so ECN bits do not interfere with classification:
    * `EF` (`46`) $\times 4 = 184 \rightarrow$ **`0xb8`**
    * `AF41` (`34`) $\times 4 = 136 \rightarrow$ **`0x88`**
    * `BE` (`0`) $\times 4 = 0 \rightarrow$ **`0x00`**
-3. **Always Pass `--reconfigure` When Tuning Rates:** If you modify `rate`, `ceil`, or `iptables` rules in your YAML and redeploy, run `sudo containerlab deploy -t qos-lab.clab.yml --reconfigure` so the node containers recreate cleanly without duplicate `tc` qdisc errors.
+3. **Symmetric Static Routing Across the Transit Link:** Because Containerlab attaches a management network (`eth0`) with a default gateway to every container, explicitly configure static routes for `10.1.0.0/24` and `10.2.0.0/24` on `wan-edge` and `wan-core` so inter-site traffic never leaks out `eth0`.
+4. **Always Pass `--reconfigure` When Redeploying:** Run `sudo containerlab deploy -t qos-lab.clab.yml --reconfigure` so the node containers recreate cleanly without duplicate `tc` qdisc errors.
 
 ### Step 1: Create the Topology File (`qos-lab.clab.yml`)
 
@@ -163,7 +164,7 @@ topology:
       exec:
         - apk add --no-cache iperf3 curl tcpdump iproute2
         - ip addr add 10.1.0.10/24 dev eth1
-        - ip route replace default via 10.1.0.1
+        - ip route replace default via 10.1.0.1 dev eth1
 
     wan-edge:
       kind: linux
@@ -171,10 +172,10 @@ topology:
       exec:
         - apk add --no-cache iptables iproute2 tcpdump
 
-        # 1. Configure LAN (eth1) and WAN (eth2) interfaces
+        # 1. Configure LAN (eth1), WAN (eth2), and route to Site B (10.2.0.0/24)
         - ip addr add 10.1.0.1/24 dev eth1
         - ip addr add 198.51.100.2/24 dev eth2
-        - ip route replace default via 198.51.100.1
+        - ip route replace 10.2.0.0/24 via 198.51.100.1 dev eth2
         - sysctl -w net.ipv4.ip_forward=1
 
         # 2. Classification & DSCP Marking on LAN Ingress (eth1)
@@ -183,25 +184,26 @@ topology:
         - iptables -t mangle -A PREROUTING -i eth1 -p tcp --dport 5201 -j DSCP --set-dscp-class BE
 
         # 3. Hierarchical Token Bucket (HTB) Shaping on WAN Egress (eth2 -> 10 Mbps Bottleneck)
-        - tc qdisc add dev eth2 root handle 1: htb default 30
-        - tc class add dev eth2 parent 1: classid 1:1 htb rate 10mbit ceil 10mbit
+        # Note: Commands containing ": " (e.g., handle 1:, parent 1:, parent 1:10) are quoted for valid YAML
+        - "tc qdisc add dev eth2 root handle 1: htb default 30"
+        - "tc class add dev eth2 parent 1: classid 1:1 htb rate 10mbit ceil 10mbit"
 
         # Class 1:10 - High-Priority Real-Time Voice/Telemetry (EF / DSCP 46 -> ToS 0xb8)
-        - tc class add dev eth2 parent 1:1 classid 1:10 htb rate 3mbit ceil 5mbit prio 1
-        - tc qdisc add dev eth2 parent 1:10 handle 10: fq_codel
+        - "tc class add dev eth2 parent 1:1 classid 1:10 htb rate 3mbit ceil 5mbit prio 1"
+        - "tc qdisc add dev eth2 parent 1:10 handle 10: fq_codel"
 
         # Class 1:20 - Mission-Critical Business App (AF41 / DSCP 34 -> ToS 0x88)
-        - tc class add dev eth2 parent 1:1 classid 1:20 htb rate 4mbit ceil 10mbit prio 2
-        - tc qdisc add dev eth2 parent 1:20 handle 20: fq_codel
+        - "tc class add dev eth2 parent 1:1 classid 1:20 htb rate 4mbit ceil 10mbit prio 2"
+        - "tc qdisc add dev eth2 parent 1:20 handle 20: fq_codel"
 
         # Class 1:30 - Default Best-Effort / Bulk Transfers (BE / DSCP 0 -> ToS 0x00)
-        - tc class add dev eth2 parent 1:1 classid 1:30 htb rate 1mbit ceil 10mbit prio 3
-        - tc qdisc add dev eth2 parent 1:30 handle 30: fq_codel
+        - "tc class add dev eth2 parent 1:1 classid 1:30 htb rate 1mbit ceil 10mbit prio 3"
+        - "tc qdisc add dev eth2 parent 1:30 handle 30: fq_codel"
 
         # 4. Attach u32 DSCP Filters (masking upper 6 bits with 0xfc)
-        - tc filter add dev eth2 protocol ip parent 1:0 prio 1 u32 match ip tos 0xb8 0xfc flowid 1:10
-        - tc filter add dev eth2 protocol ip parent 1:0 prio 2 u32 match ip tos 0x88 0xfc flowid 1:20
-        - tc filter add dev eth2 protocol ip parent 1:0 prio 3 u32 match ip tos 0x00 0xfc flowid 1:30
+        - "tc filter add dev eth2 protocol ip parent 1:0 prio 1 u32 match ip tos 0xb8 0xfc flowid 1:10"
+        - "tc filter add dev eth2 protocol ip parent 1:0 prio 2 u32 match ip tos 0x88 0xfc flowid 1:20"
+        - "tc filter add dev eth2 protocol ip parent 1:0 prio 3 u32 match ip tos 0x00 0xfc flowid 1:30"
 
     wan-core:
       kind: linux
@@ -209,16 +211,17 @@ topology:
       exec:
         - apk add --no-cache tcpdump iproute2
         - ip addr add 198.51.100.1/24 dev eth1
-        - ip addr add 203.0.113.1/24 dev eth2
+        - ip addr add 10.2.0.1/24 dev eth2
+        - ip route replace 10.1.0.0/24 via 198.51.100.2 dev eth1
         - sysctl -w net.ipv4.ip_forward=1
 
     server-b:
       kind: linux
       image: alpine:latest
       exec:
-        - apk add --no-cache iperf3 python3 tcpdump iproute2
+        - apk add --no-cache iperf3 tcpdump iproute2
         - ip addr add 10.2.0.10/24 dev eth1
-        - ip route replace default via 10.2.0.1
+        - ip route replace default via 10.2.0.1 dev eth1
 
         # Start three iperf3 listeners representing distinct service tiers:
         # Port 5060: Real-Time VoIP/Telemetry | Port 8080: Critical App | Port 5201: Bulk Transfer
@@ -235,6 +238,7 @@ topology:
 ### Step 2: Deploy the Topology
 
 ```bash
+sudo modprobe sch_htb cls_u32
 sudo containerlab deploy -t qos-lab.clab.yml --reconfigure
 ```
 
@@ -243,11 +247,31 @@ sudo containerlab deploy -t qos-lab.clab.yml --reconfigure
 ## 5. Testing QoS Throttling & Priority Arbitration
 
 In this section, we will run controlled experiments to verify:
-1. How `iptables` and `tc` are configured on `wan-edge`.
-2. How **borrowing (`ceil`)** lets a low-priority bulk flow use the full $10\text{ Mbps}$ WAN link when the network is idle.
-3. How **congestion arbitration (`rate` + `prio`)** immediately throttles that bulk flow when high-priority voice (`EF`) and critical application (`AF41`) traffic start competing for the link.
+1. End-to-end Layer 3 reachability across `wan-edge` and `wan-core`.
+2. How `iptables` and `tc` are configured on `wan-edge`.
+3. How **borrowing (`ceil`)** lets a low-priority bulk flow use the full $10\text{ Mbps}$ WAN link when the network is idle.
+4. How **congestion arbitration (`rate` + `prio`)** immediately throttles that bulk flow when high-priority voice (`EF`) and critical application (`AF41`) traffic start competing for the link.
 
-### 1. Inspect `iptables` DSCP Marking Rules and `tc` HTB Hierarchy
+### 1. Verify End-to-End Connectivity (`ping`)
+
+Confirm `client-a` (`10.1.0.10`) can reach `server-b` (`10.2.0.10`) with $0\%$ packet loss before running bandwidth tests:
+
+```bash
+docker exec -it clab-qos-lab-client-a ping -c 3 10.2.0.10
+```
+
+*Expected Output:*
+```text
+PING 10.2.0.10 (10.2.0.10): 56 data bytes
+64 bytes from 10.2.0.10: seq=0 ttl=62 time=0.098 ms
+64 bytes from 10.2.0.10: seq=1 ttl=62 time=0.090 ms
+64 bytes from 10.2.0.10: seq=2 ttl=62 time=0.194 ms
+
+--- 10.2.0.10 ping statistics ---
+3 packets transmitted, 3 packets received, 0% packet loss
+```
+
+### 2. Inspect `iptables` DSCP Marking Rules and `tc` HTB Hierarchy
 
 Verify the `mangle` table rules on `wan-edge`:
 
@@ -271,25 +295,41 @@ Next, inspect the HTB classes configured on `wan-edge`'s `eth2` interface:
 docker exec -it clab-qos-lab-wan-edge tc -s class show dev eth2
 ```
 
-### 2. Baseline Test: Uncongested Link (Bulk Traffic Borrowing Full 10 Mbps)
+### 3. Baseline Test: Uncongested Link (Bulk Traffic Borrowing Full 10 Mbps)
 
 When no high-priority traffic is present, Class `1:30` (Best Effort, `rate 1mbit ceil 10mbit`) is allowed to borrow all unused bandwidth up to the $10\text{ Mbps}$ root ceiling.
 
-Run a 10-second bulk TCP test on port `5201` from `client-a` to `server-b`:
+Run a 10-second bulk TCP test on port `5201` from `client-a` to `server-b` (using `--forceflush` to print live per-second intervals):
 
 ```bash
-docker exec -it clab-qos-lab-client-a iperf3 -c 10.2.0.10 -p 5201 -t 10
+docker exec -it clab-qos-lab-client-a iperf3 -c 10.2.0.10 -p 5201 -t 10 --forceflush
+```
+
+*Expected Output:*
+```text
+Connecting to host 10.2.0.10, port 5201
+[  5] local 10.1.0.10 port 53606 connected to 10.2.0.10 port 5201
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-1.00   sec  1.88 MBytes  15.7 Mbits/sec   11   46.1 KBytes       
+[  5]   1.00-2.00   sec   896 KBytes  7.34 Mbits/sec    7   36.9 KBytes       
+...
+[  5]   9.00-10.00  sec  1.12 MBytes  9.44 Mbits/sec    7   36.9 KBytes       
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-10.00  sec  12.4 MBytes  10.4 Mbits/sec   65            sender
+[  5]   0.00-10.00  sec  11.8 MBytes  9.86 Mbits/sec                  receiver
 ```
 
 *Expected Observation:*
-* Because the link is idle, the bulk download achieves **$\approx 9.3 - 9.6\text{ Mbits/sec}$** (the full $10\text{ Mbps}$ WAN link minus TCP/IP framing overhead).
+* Because the link is idle, the bulk download borrows the full $10\text{ Mbps}$ WAN link capacity ($\approx 9.5 - 9.9\text{ Mbits/sec}$ receiver throughput after an initial token-bucket burst in the first second).
 
-### 3. Contention Test: Simultaneous Bulk + Critical App + Real-Time VoIP
+### 4. Contention Test: Simultaneous Bulk + Critical App + Real-Time VoIP
 
 Now let's simulate real-world WAN congestion by launching **all three traffic classes at the exact same time** for 15 seconds across the $10\text{ Mbps}$ bottleneck:
+
 * **Flow A (Bulk Backup — `TCP :5201`, `BE`):** Tries to consume as much bandwidth as possible (`15s`).
 * **Flow B (Critical App — `TCP :8080`, `AF41`):** Starts 3 seconds later (`12s`), guaranteed $4\text{ Mbps}$.
-* **Flow C (VoIP Stream — `UDP :5060`, `EF`):** Starts 5 seconds later (`10s`) at a constant **$2.5\text{ Mbps}$** UDP stream (`-u -b 2.5M`), guaranteed $3\text{ Mbps}$ at highest priority (`prio 1`).
+* **Flow C (VoIP Stream — `UDP :5060`, `EF`):** Starts 5 seconds later (`10s`) at a constant $2.5\text{ Mbps}$ UDP stream (`-u -b 2.5M`), guaranteed $3\text{ Mbps}$ at highest priority (`prio 1`).
 
 Run the combined contention test from `client-a`:
 
@@ -314,9 +354,9 @@ docker exec -it clab-qos-lab-client-a sh -c '
 ```
 
 *Expected Output Summary:*
-* **Real-Time VoIP (`UDP :5060` — `EF`):** Achieves the full **$2.50\text{ Mbits/sec}$** with **$0\%$ packet loss** and minimal jitter ($< 2\text{ ms}$), completely unaffected by the competing TCP streams.
-* **Critical App (`TCP :8080` — `AF41`):** Receives its guaranteed **$4.0 - 4.8\text{ Mbits/sec}$** share.
-* **Bulk Transfer (`TCP :5201` — `BE`):** Starts near $9.5\text{ Mbps}$ during the first 3 seconds, then is **immediately throttled down to $\approx 1.8 - 2.5\text{ Mbits/sec}$** once `AF41` and `EF` enter the link!
+* **Real-Time VoIP (`UDP :5060` — `EF`):** Achieves the full $2.50\text{ Mbits/sec}$ with **$0\%$ packet loss** and minimal jitter ($< 2\text{ ms}$), completely unaffected by the competing TCP streams.
+* **Critical App (`TCP :8080` — `AF41`):** Receives its guaranteed $4.0 - 4.8\text{ Mbits/sec}$ share.
+* **Bulk Transfer (`TCP :5201` — `BE`):** Starts near $9.8\text{ Mbps}$ during the first 3 seconds, then is **immediately throttled down to $\approx 1.8 - 2.5\text{ Mbits/sec}$** once `AF41` and `EF` enter the link!
 
 ---
 
@@ -362,7 +402,7 @@ Run `tcpdump` with `-v` on `wan-core` (`eth1`) to inspect the IPv4 `tos` field s
 docker exec -it clab-qos-lab-wan-core tcpdump -i eth1 -nn -v -c 10 ip
 ```
 
-While `tcpdump` is listening, send a quick test burst from `client-a` on port `5060` (`EF`) and port `8080` (`AF41`):
+While `tcpdump` is listening, send a quick test burst from `client-a` on port `5060` (`EF`):
 
 ```bash
 docker exec -it clab-qos-lab-client-a iperf3 -c 10.2.0.10 -p 5060 -u -b 1M -t 2
